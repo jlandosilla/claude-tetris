@@ -14,6 +14,8 @@ const COLORS = [
   '#90caf9', // J - pale blue
   '#ffb74d', // L - orange
   '#b0bec5', // Tuerca - gris metálico
+  '#ff5252', // Bomba - rojo intenso
+  '#fff176', // Rayo - amarillo eléctrico
 ];
 
 const PIECES = [
@@ -30,6 +32,16 @@ const PIECES = [
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 
+// Bomba: aparece cada BOMB_EVERY líneas; al fijarse destruye un área 3×3
+const BOMB_TYPE = 9;
+const BOMB_EVERY = 5;
+const BOMB_SHAPE = [[BOMB_TYPE]];
+
+// Rayo: aparece cada RAYO_EVERY líneas; al fijarse limpia su fila y columna central
+const RAYO_TYPE = 10;
+const RAYO_EVERY = 7;
+const RAYO_SHAPE = [[RAYO_TYPE,RAYO_TYPE,0],[0,RAYO_TYPE,0],[0,RAYO_TYPE,RAYO_TYPE]]; // pivote = [1][1]
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -42,7 +54,7 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 
-let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, bombPending, rayoPending;
 
 // ---- Tema (oscuro por defecto) ----
 const THEME_KEY = 'tetris-theme';
@@ -85,8 +97,19 @@ function createBoard() {
 }
 
 function randomPiece() {
-  const type = Math.floor(Math.random() * (PIECES.length - 1)) + 1;
-  const shape = PIECES[type].map(row => [...row]);
+  let type, shape;
+  if (bombPending) {
+    bombPending = false;
+    type = BOMB_TYPE;
+    shape = BOMB_SHAPE.map(row => [...row]);
+  } else if (rayoPending) {
+    rayoPending = false;
+    type = RAYO_TYPE;
+    shape = RAYO_SHAPE.map(row => [...row]);
+  } else {
+    type = Math.floor(Math.random() * (PIECES.length - 1)) + 1;
+    shape = PIECES[type].map(row => [...row]);
+  }
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
 }
 
@@ -142,7 +165,10 @@ function clearLines() {
     }
   }
   if (cleared) {
+    const prevLines = lines;
     lines += cleared;
+    if (Math.floor(lines / BOMB_EVERY) > Math.floor(prevLines / BOMB_EVERY)) bombPending = true;
+    if (Math.floor(lines / RAYO_EVERY) > Math.floor(prevLines / RAYO_EVERY)) rayoPending = true;
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
@@ -173,8 +199,24 @@ function softDrop() {
   }
 }
 
+function explode(cx, cy) {
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = cx + dx, y = cy + dy;
+      if (x >= 0 && x < COLS && y >= 0 && y < ROWS) board[y][x] = 0;
+    }
+}
+
+// Limpia la fila y la columna que pasan por (cx, cy)
+function clearRayo(cx, cy) {
+  for (let c = 0; c < COLS; c++) board[cy][c] = 0;
+  for (let r = 0; r < ROWS; r++) board[r][cx] = 0;
+}
+
 function lockPiece() {
   merge();
+  if (current.type === BOMB_TYPE) explode(current.x, current.y);
+  if (current.type === RAYO_TYPE) clearRayo(current.x + 1, current.y + 1); // pivote central
   clearLines();
   spawn();
 }
@@ -203,6 +245,25 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
   // highlight
   context.fillStyle = themeColors.highlight;
   context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  // marca de bomba
+  if (colorIndex === BOMB_TYPE) {
+    context.fillStyle = '#212121';
+    context.beginPath();
+    context.arc(x * size + size / 2, y * size + size / 2, size / 5, 0, Math.PI * 2);
+    context.fill();
+  }
+  // marca de rayo (rombo)
+  if (colorIndex === RAYO_TYPE) {
+    const cx = x * size + size / 2, cy = y * size + size / 2, d = size / 4;
+    context.fillStyle = '#212121';
+    context.beginPath();
+    context.moveTo(cx, cy - d);
+    context.lineTo(cx + d, cy);
+    context.lineTo(cx, cy + d);
+    context.lineTo(cx - d, cy);
+    context.closePath();
+    context.fill();
+  }
   context.globalAlpha = 1;
 }
 
@@ -300,6 +361,8 @@ function init() {
   score = 0;
   lines = 0;
   level = 1;
+  bombPending = false;
+  rayoPending = false;
   paused = false;
   gameOver = false;
   dropInterval = 1000;
