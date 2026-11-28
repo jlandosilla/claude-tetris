@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Three files, no modules, no framework: `index.html` loads `style.css` and a single `game.js` script.
 
 - **`game.js` is one global-state game loop.** All state lives in top-level `let`s (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropInterval`, `dropAccum`, `animId`). `init()` resets everything and is also the restart handler.
-- **Board model:** `board` is `ROWS × COLS` 2D array; `0` = empty, `1–7` = color index into `COLORS`, which is also the piece-type index into `PIECES`. Pieces are small square matrices using the same numbering.
+- **Board model:** `board` is `ROWS × COLS` 2D array; `0` = empty, `1–8` = color index into `COLORS`, which is also the piece-type index into `PIECES` (8 = Tuerca, 3×3 ring with empty center; `randomPiece()` picks uniformly from `PIECES.length - 1`). Pieces are small square matrices using the same numbering.
 - **Piece lifecycle:** `spawn()` promotes `next` → `current` and calls `endGame()` if the new piece collides immediately. Locking goes through `lockPiece()` = `merge()` → `clearLines()` → `spawn()`. Hard drop and soft drop (when blocked) and the gravity tick in `loop()` all reach `lockPiece()`. Keep this single path.
 - **Loop:** `loop(ts)` accumulates `dt` into `dropAccum`; when it crosses `dropInterval` it moves the piece down or locks it. Then it calls `draw()` and reschedules via `requestAnimationFrame`. `togglePause()` cancels/restarts the loop manually.
 - **Rendering:** every frame redraws the whole board canvas (`draw()`: grid → locked cells → ghost at `globalAlpha` 0.2 → current piece). `drawNext()` draws the preview on a separate 120×120 canvas.
